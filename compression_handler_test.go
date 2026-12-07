@@ -529,3 +529,92 @@ func TestCompressionHandlerSkipsNoBody(t *testing.T) {
 	assert.Empty(t, contentEncoding)
 	assert.Empty(t, body)
 }
+
+func TestCompressionHandlerNilReceiver(t *testing.T) {
+	var handler *CompressionHandler
+	req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com", nil)
+	require.NoError(t, err)
+
+	resp, err := handler.Intercept(&stubPipeline{}, 0, req)
+	assert.Nil(t, resp)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "handler cannot be nil")
+}
+
+func TestCompressionHandlerTypedNilObservabilityOptions(t *testing.T) {
+	handler := NewCompressionHandler()
+	req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com", nil)
+	require.NoError(t, err)
+
+	var nilObs *ObservabilityOptions
+	req = req.WithContext(context.WithValue(req.Context(), observabilityOptionsKeyValue, nilObs))
+
+	pipeline := &stubPipeline{
+		response: &nethttp.Response{StatusCode: nethttp.StatusOK, Header: nethttp.Header{}},
+	}
+	assert.NotPanics(t, func() {
+		resp, err := handler.Intercept(pipeline, 0, req)
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+	})
+}
+
+type closeSensitiveSeekBody struct {
+	reader *strings.Reader
+	closed bool
+}
+
+func (b *closeSensitiveSeekBody) Read(p []byte) (int, error) {
+	if b.closed {
+		return 0, io.ErrClosedPipe
+	}
+	return b.reader.Read(p)
+}
+
+func (b *closeSensitiveSeekBody) Seek(offset int64, whence int) (int64, error) {
+	if b.closed {
+		return 0, io.ErrClosedPipe
+	}
+	return b.reader.Seek(offset, whence)
+}
+
+func (b *closeSensitiveSeekBody) Close() error {
+	b.closed = true
+	return nil
+}
+
+func TestCompressionHandlerPreservesCloseSensitiveBodyForRetry(t *testing.T) {
+	const payload = "payload consumed by compression on each attempt"
+	bodies := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reader, err := gzip.NewReader(r.Body)
+		if !assert.NoError(t, err) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		defer reader.Close()
+		body, err := io.ReadAll(reader)
+		assert.NoError(t, err)
+		bodies <- string(body)
+		if r.Header.Get("Retry-Attempt") == "" {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer server.Close()
+
+	client := GetDefaultClient(NewRetryHandler(), NewCompressionHandler())
+	seekBody := &closeSensitiveSeekBody{reader: strings.NewReader(payload)}
+	req, err := http.NewRequest(http.MethodPost, server.URL, seekBody)
+	require.NoError(t, err)
+	req.GetBody = nil
+	req = req.WithContext(context.WithValue(req.Context(), (&ObservabilityOptions{}).GetKey(), &ObservabilityOptions{}))
+
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Len(t, bodies, 2)
+	assert.Equal(t, payload, <-bodies)
+	assert.Equal(t, payload, <-bodies)
+}
