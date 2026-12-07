@@ -202,3 +202,31 @@ func TestUrlReplaceHandlerTypedNilObservabilityOptions(t *testing.T) {
 	assert.False(t, nilObs.GetIncludeEUIIAttributes())
 	assert.NotPanics(t, func() { nilObs.SetIncludeEUIIAttributes(true) })
 }
+
+func TestUrlReplaceHandlerNilReceiver(t *testing.T) {
+	var handler *UrlReplaceHandler
+	req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com/users/token", nil)
+	require.NoError(t, err)
+
+	resp, err := handler.Intercept(&stubPipeline{}, 0, req)
+	assert.Nil(t, resp)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "handler cannot be nil")
+}
+
+func TestUrlReplaceHandlerClearsStaleRawPath(t *testing.T) {
+	handler := NewUrlReplaceHandler(true, map[string]string{"/users/token-to-replace": "/me"})
+	req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com/users/token-to-replace/items%2F1", nil)
+	require.NoError(t, err)
+	require.NotEmpty(t, req.URL.RawPath)
+
+	pipeline := &stubPipeline{
+		response: &nethttp.Response{StatusCode: nethttp.StatusOK, Header: nethttp.Header{}},
+	}
+	resp, err := handler.Intercept(pipeline, 0, req)
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Empty(t, req.URL.RawPath)
+	assert.Equal(t, "/me/items/1", req.URL.EscapedPath())
+	assert.Equal(t, "https://example.com/me/items/1", req.URL.String())
+}
