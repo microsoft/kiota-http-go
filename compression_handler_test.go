@@ -503,3 +503,29 @@ func TestDefaultMiddlewareReplaysCompressedBodyThroughRedirectsAndRetry(t *testi
 		assert.Equal(t, firstBody, got.body)
 	}
 }
+
+func TestCompressionHandlerSkipsNoBody(t *testing.T) {
+	var contentEncoding string
+	var body []byte
+	testServer := httptest.NewServer(nethttp.HandlerFunc(func(res nethttp.ResponseWriter, req *nethttp.Request) {
+		contentEncoding = req.Header.Get("Content-Encoding")
+		body, _ = io.ReadAll(req.Body)
+		res.WriteHeader(nethttp.StatusNoContent)
+	}))
+	defer testServer.Close()
+
+	client := getDefaultClientWithoutMiddleware()
+	client.Transport = NewCustomTransport(NewCompressionHandler())
+
+	// http.NewRequest sets the body to http.NoBody for an empty reader.
+	req, err := nethttp.NewRequest(nethttp.MethodPost, testServer.URL, bytes.NewReader(nil))
+	require.NoError(t, err)
+	require.Equal(t, nethttp.NoBody, req.Body)
+
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	assert.Empty(t, contentEncoding)
+	assert.Empty(t, body)
+}
