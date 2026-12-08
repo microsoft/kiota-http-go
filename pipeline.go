@@ -1,6 +1,7 @@
 package nethttplibrary
 
 import (
+	"errors"
 	nethttp "net/http"
 
 	"go.opentelemetry.io/otel"
@@ -36,9 +37,21 @@ func newMiddlewarePipeline(middlewares []Middleware, transport nethttp.RoundTrip
 
 // Next moves the request object through middlewares in the pipeline
 func (pipeline *middlewarePipeline) Next(req *nethttp.Request, middlewareIndex int) (*nethttp.Response, error) {
+	if pipeline == nil {
+		return nil, errors.New("pipeline cannot be nil")
+	}
+	if req == nil {
+		return nil, errors.New("req cannot be nil")
+	}
+	for middlewareIndex < len(pipeline.middlewares) && isNilInterface(pipeline.middlewares[middlewareIndex]) {
+		middlewareIndex++
+	}
 	if middlewareIndex < len(pipeline.middlewares) {
 		middleware := pipeline.middlewares[middlewareIndex]
 		return middleware.Intercept(pipeline, middlewareIndex+1, req)
+	}
+	if pipeline.transport == nil {
+		return nil, errors.New("transport cannot be nil")
 	}
 	obsOptions := GetObservabilityOptionsFromRequest(req)
 	ctx := req.Context()
@@ -59,6 +72,9 @@ func (pipeline *middlewarePipeline) Next(req *nethttp.Request, middlewareIndex i
 
 // RoundTrip executes the the next middleware and returns a response
 func (transport *customTransport) RoundTrip(req *nethttp.Request) (*nethttp.Response, error) {
+	if transport == nil || transport.middlewarePipeline == nil {
+		return nil, errors.New("transport cannot be nil")
+	}
 	return transport.middlewarePipeline.Next(req, 0)
 }
 
