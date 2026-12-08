@@ -150,3 +150,24 @@ func TestDefaultMiddlewareOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestGetDefaultMiddlewaresWithOptionsRejectsTypedNilOptions(t *testing.T) {
+	options := []abstractions.RequestOption{
+		(*RetryHandlerOptions)(nil),
+		(*RedirectHandlerOptions)(nil),
+		(*CompressionOptions)(nil),
+		(*ParametersNameDecodingOptions)(nil),
+		(*UserAgentHandlerOptions)(nil),
+		(*HeadersInspectionOptions)(nil),
+		(*UrlReplaceOptions)(nil),
+	}
+
+	for _, opt := range options {
+		assert.NotPanics(t, func() {
+			middlewares, err := GetDefaultMiddlewaresWithOptions(opt)
+			assert.Nil(t, middlewares)
+			assert.Error(t, err)
+			assert.Contains(t, err.Error(), "request option cannot be nil")
+		})
+	}
+}
