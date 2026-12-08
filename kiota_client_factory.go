@@ -93,6 +93,9 @@ func GetDefaultMiddlewaresWithOptions(requestOptions ...abs.RequestOption) ([]Mi
 	middlewareMap := make(map[abs.RequestOptionKey]Middleware)
 
 	for _, element := range requestOptions {
+		if isNilInterface(element) {
+			return nil, errors.New("request option cannot be nil")
+		}
 		switch v := element.(type) {
 		case *RetryHandlerOptions:
 			middlewareMap[retryKeyValue] = NewRetryHandlerWithOptions(*v)
