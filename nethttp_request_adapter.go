@@ -663,9 +663,17 @@ func (a *NetHttpRequestAdapter) SendPrimitive(ctx context.Context, requestInfo *
 			result, err = parseNode.GetInt64Value()
 		case "bool":
 			result, err = parseNode.GetBoolValue()
-		case "Time":
+		case "byte":
+			result, err = parseNode.GetByteValue()
+		case "time", "Time":
 			result, err = parseNode.GetTimeValue()
-		case "UUID":
+		case "timeonly":
+			result, err = parseNode.GetTimeOnlyValue()
+		case "dateonly":
+			result, err = parseNode.GetDateOnlyValue()
+		case "isoduration":
+			result, err = parseNode.GetISODurationValue()
+		case "uuid", "UUID":
 			result, err = parseNode.GetUUIDValue()
 		default:
 			return nil, errors.New("unsupported type")

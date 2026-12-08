@@ -8,7 +8,9 @@ import (
 	httptest "net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	abs "github.com/microsoft/kiota-abstractions-go"
 	absauth "github.com/microsoft/kiota-abstractions-go/authentication"
 	absstore "github.com/microsoft/kiota-abstractions-go/store"
@@ -209,6 +211,37 @@ func TestItReturnsUsableStreamOnStream(t *testing.T) {
 		assert.Nil(t, err2)
 		assert.NotNil(t, res)
 		assert.Equal(t, 4, len(res.([]byte)))
+	}
+}
+
+func TestSendPrimitiveSupportsGeneratedTypeNames(t *testing.T) {
+	testServer := httptest.NewServer(nethttp.HandlerFunc(func(res nethttp.ResponseWriter, req *nethttp.Request) {
+		res.Header().Set("Content-Type", "application/json")
+		_, _ = res.Write([]byte(`""`))
+	}))
+	defer testServer.Close()
+	adapter, err := NewNetHttpRequestAdapterWithParseNodeFactory(&absauth.AnonymousAuthenticationProvider{}, &internal.MockParseNodeFactory{})
+	require.NoError(t, err)
+	uri, err := url.Parse(testServer.URL)
+	require.NoError(t, err)
+
+	for typeName, expected := range map[string]any{
+		"byte":        (*byte)(nil),
+		"time":        (*time.Time)(nil),
+		"timeonly":    (*serialization.TimeOnly)(nil),
+		"dateonly":    (*serialization.DateOnly)(nil),
+		"isoduration": (*serialization.ISODuration)(nil),
+		"uuid":        (*uuid.UUID)(nil),
+	} {
+		t.Run(typeName, func(t *testing.T) {
+			request := abs.NewRequestInformation()
+			request.SetUri(*uri)
+			request.Method = abs.GET
+
+			result, err := adapter.SendPrimitive(context.Background(), request, typeName, nil)
+			require.NoError(t, err)
+			assert.IsType(t, expected, result)
+		})
 	}
 }
 
