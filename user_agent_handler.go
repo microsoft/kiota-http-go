@@ -46,7 +46,7 @@ func NewUserAgentHandlerOptions() *UserAgentHandlerOptions {
 		ProductName: "kiota-go",
 		/** The package version */
 		// x-release-please-start-version
-		ProductVersion: "1.7.1",
+		ProductVersion: "1.7.2",
 		// x-release-please-end
 	}
 }

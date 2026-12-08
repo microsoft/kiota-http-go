@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.7.2](https://github.com/microsoft/kiota-http-go/compare/v1.7.1...v1.7.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* skip compression for requests with http.NoBody ([1d4d71a](https://github.com/microsoft/kiota-http-go/commit/1d4d71aea9a7f76f6f5600173c9d64f7486b6bbf))
+* skip compression for requests with http.NoBody ([2b74f33](https://github.com/microsoft/kiota-http-go/commit/2b74f33fed6950979b40e6588e861c6bbaed8e53))
+* support the date, time and uuid type names generated for SendPrimitive ([9e849b3](https://github.com/microsoft/kiota-http-go/commit/9e849b3e6be6e46767e402505aa89d9bb184d585))
+* support the date, time and uuid type names generated for SendPrimitive ([9adadce](https://github.com/microsoft/kiota-http-go/commit/9adadced9517c02d3eaf790949c8d7ed424ccc8c))
+
 ## [1.7.1](https://github.com/microsoft/kiota-http-go/compare/v1.7.0...v1.7.1) (2026-11-26)
 
 
