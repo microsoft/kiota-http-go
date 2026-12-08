@@ -2,8 +2,8 @@ package nethttplibrary
 
 import (
 	"errors"
+	"fmt"
 	nethttp "net/http"
-	"strconv"
 	"strings"
 
 	abs "github.com/microsoft/kiota-abstractions-go"
@@ -70,6 +70,9 @@ func (options *ParametersNameDecodingOptions) GetParametersToDecode() []byte {
 
 // Intercept implements the RequestInterceptor interface and decodes the parameters name
 func (handler *ParametersNameDecodingHandler) Intercept(pipeline Pipeline, middlewareIndex int, req *nethttp.Request) (*nethttp.Response, error) {
+	if handler == nil {
+		return nil, errors.New("handler cannot be nil")
+	}
 	if req == nil {
 		return nil, errors.New("req cannot be nil")
 	}
@@ -82,7 +85,7 @@ func (handler *ParametersNameDecodingHandler) Intercept(pipeline Pipeline, middl
 	}
 	obsOptions := GetObservabilityOptionsFromRequest(req)
 	ctx := req.Context()
-	if obsOptions != nil {
+	if obsOptions != nil && !isNilInterface(obsOptions) {
 		ctx, span := otel.GetTracerProvider().Tracer(obsOptions.GetTracerInstrumentationName()).Start(ctx, "ParametersNameDecodingHandler_Intercept")
 		span.SetAttributes(attribute.Bool("com.microsoft.kiota.handler.parameters_name_decoding.enable", reqOption.GetEnable()))
 		req = req.WithContext(ctx)
@@ -120,7 +123,10 @@ func decodeQueryParameters(originalRawQuery string, parametersToDecode []byte) s
 func decodeUriEncodedString(originalValue string, parametersToDecode []byte) string {
 	resultValue := originalValue
 	for _, parameter := range parametersToDecode {
-		valueToReplace := "%" + strconv.FormatInt(int64(parameter), 16)
+		if parameter < 0x20 || parameter == 0x7f {
+			continue
+		}
+		valueToReplace := fmt.Sprintf("%%%02x", parameter)
 		replacementValue := string(parameter)
 		resultValue = strings.ReplaceAll(strings.ReplaceAll(resultValue, strings.ToUpper(valueToReplace), replacementValue), strings.ToLower(valueToReplace), replacementValue)
 	}

@@ -99,7 +99,7 @@ func (middleware UserAgentHandler) Intercept(pipeline Pipeline, middlewareIndex 
 	}
 	var span trace.Span
 	obsOptions := GetObservabilityOptionsFromRequest(req)
-	if obsOptions != nil {
+	if obsOptions != nil && !isNilInterface(obsOptions) {
 		observabilityName := obsOptions.GetTracerInstrumentationName()
 		ctx := req.Context()
 		ctx, span = otel.GetTracerProvider().Tracer(observabilityName).Start(ctx, "UserAgentHandler_Intercept")
@@ -108,7 +108,7 @@ func (middleware UserAgentHandler) Intercept(pipeline Pipeline, middlewareIndex 
 		req = req.WithContext(ctx)
 	}
 	options, ok := req.Context().Value(userAgentKeyValue).(userAgentHandlerOptionsInt)
-	if !ok || options == nil || options == (*UserAgentHandlerOptions)(nil) {
+	if !ok || isNilInterface(options) {
 		options = &middleware.options
 	}
 	if options.GetEnabled() {

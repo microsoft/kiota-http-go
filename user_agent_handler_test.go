@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	abs "github.com/microsoft/kiota-abstractions-go"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -213,5 +214,66 @@ func TestUserAgentHandlerOptionsNilSafety(t *testing.T) {
 		assert.False(t, nilOptions.GetEnabled())
 		assert.Equal(t, "", nilOptions.GetProductName())
 		assert.Equal(t, "", nilOptions.GetProductVersion())
+	})
+}
+
+type customTypedNilUserAgentOptions struct{}
+
+func (c *customTypedNilUserAgentOptions) GetKey() abs.RequestOptionKey {
+	return userAgentKeyValue
+}
+
+func (c *customTypedNilUserAgentOptions) GetEnabled() bool {
+	panic("unexpected GetEnabled call on typed-nil option")
+}
+
+func (c *customTypedNilUserAgentOptions) GetProductName() string {
+	panic("unexpected GetProductName call on typed-nil option")
+}
+
+func (c *customTypedNilUserAgentOptions) GetProductVersion() string {
+	panic("unexpected GetProductVersion call on typed-nil option")
+}
+
+func TestUserAgentHandlerCustomTypedNilOptionInContext(t *testing.T) {
+	handler := NewUserAgentHandler()
+	req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com", nil)
+	assert.NoError(t, err)
+
+	var nilCustom *customTypedNilUserAgentOptions
+	req = req.WithContext(context.WithValue(req.Context(), userAgentKeyValue, nilCustom))
+
+	pipeline := &stubPipeline{
+		response: &nethttp.Response{
+			StatusCode: nethttp.StatusOK,
+			Header:     nethttp.Header{},
+		},
+	}
+	assert.NotPanics(t, func() {
+		resp, err := handler.Intercept(pipeline, 0, req)
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+	})
+	assert.Contains(t, req.Header.Get(userAgentHeaderKey), "kiota-go")
+}
+
+func TestUserAgentHandlerTypedNilObservabilityOptions(t *testing.T) {
+	handler := NewUserAgentHandler()
+	req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com", nil)
+	assert.NoError(t, err)
+
+	var nilObs *ObservabilityOptions
+	req = req.WithContext(context.WithValue(req.Context(), observabilityOptionsKeyValue, nilObs))
+
+	pipeline := &stubPipeline{
+		response: &nethttp.Response{
+			StatusCode: nethttp.StatusOK,
+			Header:     nethttp.Header{},
+		},
+	}
+	assert.NotPanics(t, func() {
+		resp, err := handler.Intercept(pipeline, 0, req)
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
 	})
 }
