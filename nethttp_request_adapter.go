@@ -247,15 +247,16 @@ func (a *NetHttpRequestAdapter) prepareContext(ctx context.Context, requestInfo 
 		ctx = context.Background()
 	}
 	cancel := func() {} // no-op placeholder used when no timeout is applied
-	// set deadline if not set in receiving context
-	// ignore if timeout is 0 as it means no timeout
-	if _, deadlineSet := ctx.Deadline(); !deadlineSet && a.httpClient.Timeout != 0 {
-		ctx, cancel = context.WithTimeout(ctx, a.httpClient.Timeout)
-	}
-
 	for _, value := range requestInfo.GetRequestOptions() {
 		ctx = context.WithValue(ctx, value.GetKey(), value)
 	}
+	// set deadline if not set in receiving context
+	// ignore if timeout is 0 as it means no timeout
+	// ignore with a response handler as it can read the body after the context is cancelled, the client still applies its timeout
+	if _, deadlineSet := ctx.Deadline(); !deadlineSet && a.httpClient.Timeout != 0 && getResponseHandler(ctx) == nil {
+		ctx, cancel = context.WithTimeout(ctx, a.httpClient.Timeout)
+	}
+
 	obsOptionsSet := false
 	if reqObsOpt := ctx.Value(observabilityOptionsKeyValue); reqObsOpt != nil {
 		if _, ok := reqObsOpt.(ObservabilityOptionsInt); ok {
