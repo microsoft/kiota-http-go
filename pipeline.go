@@ -57,7 +57,7 @@ func (pipeline *middlewarePipeline) Next(req *nethttp.Request, middlewareIndex i
 	ctx := req.Context()
 	var span trace.Span
 	var observabilityName string
-	if obsOptions != nil {
+	if obsOptions != nil && !isNilInterface(obsOptions) {
 		observabilityName = obsOptions.GetTracerInstrumentationName()
 		ctx, span = otel.GetTracerProvider().Tracer(observabilityName).Start(ctx, "request_transport")
 		defer span.End()
