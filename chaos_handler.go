@@ -320,14 +320,14 @@ func (middleware ChaosHandler) Intercept(pipeline Pipeline, middlewareIndex int,
 		return nil, errors.New("req cannot be nil")
 	}
 	reqOption, ok := req.Context().Value(chaosHandlerKey).(chaosHandlerOptionsInt)
-	if !ok {
+	if !ok || isNilInterface(reqOption) {
 		reqOption = middleware.options
 	}
 
 	obsOptions := GetObservabilityOptionsFromRequest(req)
 	ctx := req.Context()
 	var span trace.Span
-	if obsOptions != nil {
+	if obsOptions != nil && !isNilInterface(obsOptions) {
 		ctx, span = otel.GetTracerProvider().Tracer(obsOptions.GetTracerInstrumentationName()).Start(ctx, "ChaosHandler_Intercept")
 		span.SetAttributes(attribute.Bool("com.microsoft.kiota.handler.chaos.enable", true))
 		req = req.WithContext(ctx)
