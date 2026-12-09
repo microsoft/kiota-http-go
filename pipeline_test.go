@@ -137,4 +137,13 @@ func TestPipelineNilSafetyAndTypedNilObservability(t *testing.T) {
 	resp, err = noRoundTripper.Next(req, 0)
 	assert.Nil(t, resp)
 	assert.Error(t, err)
+
+	var typedNilRoundTripper *http.Transport
+	typedNilPipeline := newMiddlewarePipeline(nil, typedNilRoundTripper)
+	resp, err = typedNilPipeline.Next(req, 0)
+	assert.Nil(t, resp)
+	assert.Error(t, err)
+
+	customWithTypedNilParent := NewCustomTransportWithParentTransport(typedNilRoundTripper, &TestMiddleware{})
+	assert.NotNil(t, customWithTypedNilParent.middlewarePipeline.transport)
 }

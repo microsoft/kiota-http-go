@@ -50,7 +50,7 @@ func (pipeline *middlewarePipeline) Next(req *nethttp.Request, middlewareIndex i
 		middleware := pipeline.middlewares[middlewareIndex]
 		return middleware.Intercept(pipeline, middlewareIndex+1, req)
 	}
-	if pipeline.transport == nil {
+	if isNilInterface(pipeline.transport) {
 		return nil, errors.New("transport cannot be nil")
 	}
 	obsOptions := GetObservabilityOptionsFromRequest(req)
@@ -100,7 +100,7 @@ func NewCustomTransportWithParentTransport(parentTransport nethttp.RoundTripper,
 	if len(middlewares) == 0 {
 		middlewares = GetDefaultMiddlewares()
 	}
-	if parentTransport == nil {
+	if isNilInterface(parentTransport) {
 		parentTransport = GetDefaultTransport()
 	}
 	return &customTransport{
