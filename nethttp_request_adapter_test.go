@@ -443,6 +443,19 @@ func TestNetHttpRequestAdapterAccessors(t *testing.T) {
 	assert.Equal(t, "https://graph.microsoft.com/v1.0", adapter.GetBaseUrl())
 }
 
+func TestNetHttpRequestAdapterTrimsBaseUrlTrailingSlash(t *testing.T) {
+	adapter, err := NewNetHttpRequestAdapter(&absauth.AnonymousAuthenticationProvider{})
+	assert.NoError(t, err)
+	adapter.SetBaseUrl("https://example.com/v1/")
+	assert.Equal(t, "https://example.com/v1", adapter.GetBaseUrl())
+
+	requestInfo := abs.NewRequestInformationWithMethodAndUrlTemplateAndPathParameters(abs.GET, "{+baseurl}/users", map[string]string{})
+	adapter.setBaseUrlForRequestInformation(requestInfo)
+	uri, err := requestInfo.GetUri()
+	assert.NoError(t, err)
+	assert.Equal(t, "https://example.com/v1/users", uri.String())
+}
+
 func TestNetHttpRequestAdapterNilReceiverSafety(t *testing.T) {
 	var nilAdapter *NetHttpRequestAdapter
 
