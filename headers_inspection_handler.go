@@ -99,7 +99,7 @@ func (middleware HeadersInspectionHandler) Intercept(pipeline Pipeline, middlewa
 	ctx := req.Context()
 	var span trace.Span
 	var observabilityName string
-	if obsOptions != nil {
+	if obsOptions != nil && !isNilInterface(obsOptions) {
 		observabilityName = obsOptions.GetTracerInstrumentationName()
 		ctx, span = otel.GetTracerProvider().Tracer(observabilityName).Start(ctx, "HeadersInspectionHandler_Intercept")
 		span.SetAttributes(attribute.Bool("com.microsoft.kiota.handler.headersInspection.enable", true))
@@ -110,20 +110,20 @@ func (middleware HeadersInspectionHandler) Intercept(pipeline Pipeline, middlewa
 	if !ok || isNilInterface(reqOption) {
 		reqOption = &middleware.options
 	}
-	if reqOption.GetInspectRequestHeaders() && reqOption.GetRequestHeaders() != nil {
-		reqOption.GetRequestHeaders().Clear()
+	if reqHeaders := reqOption.GetRequestHeaders(); reqOption.GetInspectRequestHeaders() && reqHeaders != nil {
+		reqHeaders.Clear()
 		for k, v := range req.Header {
 			if len(v) == 0 {
 				continue
 			} else if len(v) == 1 {
-				reqOption.GetRequestHeaders().Add(k, v[0])
+				reqHeaders.Add(k, v[0])
 			} else {
-				reqOption.GetRequestHeaders().Add(k, v[0], v[1:]...)
+				reqHeaders.Add(k, v[0], v[1:]...)
 			}
 		}
 	}
-	if reqOption.GetInspectResponseHeaders() && reqOption.GetResponseHeaders() != nil {
-		reqOption.GetResponseHeaders().Clear()
+	if respHeaders := reqOption.GetResponseHeaders(); reqOption.GetInspectResponseHeaders() && respHeaders != nil {
+		respHeaders.Clear()
 	}
 	response, err := pipeline.Next(req, middlewareIndex)
 	if err != nil {
@@ -132,14 +132,16 @@ func (middleware HeadersInspectionHandler) Intercept(pipeline Pipeline, middlewa
 		}
 		return response, err
 	}
-	if response != nil && reqOption.GetInspectResponseHeaders() && reqOption.GetResponseHeaders() != nil {
-		for k, v := range response.Header {
-			if len(v) == 0 {
-				continue
-			} else if len(v) == 1 {
-				reqOption.GetResponseHeaders().Add(k, v[0])
-			} else {
-				reqOption.GetResponseHeaders().Add(k, v[0], v[1:]...)
+	if response != nil && reqOption.GetInspectResponseHeaders() {
+		if respHeaders := reqOption.GetResponseHeaders(); respHeaders != nil {
+			for k, v := range response.Header {
+				if len(v) == 0 {
+					continue
+				} else if len(v) == 1 {
+					respHeaders.Add(k, v[0])
+				} else {
+					respHeaders.Add(k, v[0], v[1:]...)
+				}
 			}
 		}
 	}

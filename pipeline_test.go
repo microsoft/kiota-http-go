@@ -1,8 +1,10 @@
 package nethttplibrary
 
 import (
+	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	assert "github.com/stretchr/testify/assert"
@@ -94,3 +96,54 @@ func (t *trackingReadCloser) Close() error {
 	return nil
 }
 
+
+func TestPipelineNilSafetyAndTypedNilObservability(t *testing.T) {
+	var nilTransport *customTransport
+	resp, err := nilTransport.RoundTrip(&http.Request{})
+	assert.Nil(t, resp)
+	assert.Error(t, err)
+
+	var nilPipeline *middlewarePipeline
+	resp, err = nilPipeline.Next(&http.Request{}, 0)
+	assert.Nil(t, resp)
+	assert.Error(t, err)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	var nilMiddleware *ChaosHandler
+	transport := NewCustomTransport(nil, nilMiddleware, &TestMiddleware{})
+
+	req, err := http.NewRequest(http.MethodGet, server.URL, nil)
+	assert.NoError(t, err)
+	var nilObs *ObservabilityOptions
+	req = req.WithContext(context.WithValue(req.Context(), observabilityOptionsKeyValue, nilObs))
+
+	resp, err = transport.RoundTrip(req)
+	assert.NoError(t, err)
+	if assert.NotNil(t, resp) {
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, "test-header", resp.Request.Header.Get("test"))
+	}
+
+	nilReqResp, err := transport.RoundTrip(nil)
+	assert.Nil(t, nilReqResp)
+	assert.Error(t, err)
+
+	noRoundTripper := newMiddlewarePipeline(nil, nil)
+	resp, err = noRoundTripper.Next(req, 0)
+	assert.Nil(t, resp)
+	assert.Error(t, err)
+
+	var typedNilRoundTripper *http.Transport
+	typedNilPipeline := newMiddlewarePipeline(nil, typedNilRoundTripper)
+	resp, err = typedNilPipeline.Next(req, 0)
+	assert.Nil(t, resp)
+	assert.Error(t, err)
+
+	customWithTypedNilParent := NewCustomTransportWithParentTransport(typedNilRoundTripper, &TestMiddleware{})
+	assert.NotNil(t, customWithTypedNilParent.middlewarePipeline.transport)
+}

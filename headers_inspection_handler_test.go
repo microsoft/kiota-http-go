@@ -390,3 +390,21 @@ func TestHeadersInspectionTypedNilOptionInContext(t *testing.T) {
 	assert.True(t, options.GetResponseHeaders().ContainsKey("X-Custom-Response-Header"))
 	assert.Equal(t, []string{"response-val"}, options.GetResponseHeaders().Get("X-Custom-Response-Header"))
 }
+
+func TestHeadersInspectionHandlerTypedNilObservabilityOptions(t *testing.T) {
+	handler := NewHeadersInspectionHandler()
+	req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com", nil)
+	require.NoError(t, err)
+
+	var nilObs *ObservabilityOptions
+	req = req.WithContext(context.WithValue(req.Context(), observabilityOptionsKeyValue, nilObs))
+
+	pipeline := &stubPipeline{
+		response: &nethttp.Response{StatusCode: nethttp.StatusOK, Header: nethttp.Header{}},
+	}
+	assert.NotPanics(t, func() {
+		resp, err := handler.Intercept(pipeline, 0, req)
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+	})
+}
