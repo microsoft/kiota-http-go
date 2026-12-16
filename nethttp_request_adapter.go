@@ -151,7 +151,14 @@ func (a *NetHttpRequestAdapter) getHttpResponseMessage(ctx context.Context, requ
 	if claims != "" {
 		additionalContext[claimsKey] = claims
 	}
-	err := a.authenticationProvider.AuthenticateRequest(ctx, requestInfo, additionalContext)
+	authCtx := ctx
+	// the client timeout only covers the request itself, so authentication needs its own deadline when the context has none
+	if _, deadlineSet := ctx.Deadline(); !deadlineSet && a.httpClient.Timeout != 0 {
+		var cancel context.CancelFunc
+		authCtx, cancel = context.WithTimeout(ctx, a.httpClient.Timeout)
+		defer cancel()
+	}
+	err := a.authenticationProvider.AuthenticateRequest(authCtx, requestInfo, additionalContext)
 	if err != nil {
 		return nil, err
 	}

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	abs "github.com/microsoft/kiota-abstractions-go"
 	absauth "github.com/microsoft/kiota-abstractions-go/authentication"
@@ -709,6 +710,38 @@ func TestResponseHandler_BodyIsReadableAfterSend(t *testing.T) {
 	content, err := io.ReadAll(nativeResponse.Body)
 	assert.NoError(t, err)
 	assert.Equal(t, len(body), len(content))
+}
+
+type blockingAuthenticationProvider struct{}
+
+func (p *blockingAuthenticationProvider) AuthenticateRequest(ctx context.Context, _ *abs.RequestInformation, _ map[string]interface{}) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(5 * time.Second):
+		return nil
+	}
+}
+
+func TestResponseHandler_AuthenticationTimesOut(t *testing.T) {
+	client := GetDefaultClient()
+	client.Timeout = 50 * time.Millisecond
+	adapter, err := NewNetHttpRequestAdapterWithParseNodeFactoryAndSerializationWriterFactoryAndHttpClient(&blockingAuthenticationProvider{}, nil, nil, client)
+	require.NoError(t, err)
+
+	uri, err := url.Parse("http://localhost")
+	require.NoError(t, err)
+	request := abs.NewRequestInformation()
+	request.SetUri(*uri)
+	request.Method = abs.GET
+	handlerOption := abs.NewRequestHandlerOption()
+	handlerOption.SetResponseHandler(func(response interface{}, errorMappings abs.ErrorMappings) (interface{}, error) {
+		return nil, nil
+	})
+	request.AddRequestOptions([]abs.RequestOption{handlerOption})
+
+	err = adapter.SendNoContent(context.Background(), request, nil)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
 func TestConvertToNativeRequest_NilGuardsAndBaseUrl(t *testing.T) {
