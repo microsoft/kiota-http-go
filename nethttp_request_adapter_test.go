@@ -4,9 +4,11 @@ import (
 	"context"
 	"github.com/microsoft/kiota-abstractions-go/serialization"
 	"go.opentelemetry.io/otel"
+	"io"
 	nethttp "net/http"
 	httptest "net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -814,4 +816,75 @@ func TestRetryCAEResponseIfRequired_NilAndMalformedGuards(t *testing.T) {
 	})
 	assert.NoError(t, err)
 	assert.Equal(t, resNilHeader, res)
+}
+
+func TestRequestBodyIsReplayedOnMethodPreservingRedirect(t *testing.T) {
+	for _, status := range []int{nethttp.StatusTemporaryRedirect, nethttp.StatusPermanentRedirect} {
+		t.Run(nethttp.StatusText(status), func(t *testing.T) {
+			received := make(chan string, 1)
+			testServer := httptest.NewServer(nethttp.HandlerFunc(func(res nethttp.ResponseWriter, req *nethttp.Request) {
+				body, _ := io.ReadAll(req.Body)
+				if req.URL.Path == "/old" {
+					res.Header().Set("Location", "/new")
+					res.WriteHeader(status)
+					return
+				}
+				received <- req.Method + " " + string(body)
+				res.WriteHeader(nethttp.StatusNoContent)
+			}))
+			defer testServer.Close()
+
+			// without compression, nothing but the adapter can make the body replayable
+			middlewares, err := GetDefaultMiddlewaresWithOptions(NewCompressionOptionsReference(false))
+			require.NoError(t, err)
+			adapter, err := NewNetHttpRequestAdapterWithParseNodeFactoryAndSerializationWriterFactoryAndHttpClient(
+				&absauth.AnonymousAuthenticationProvider{}, nil, nil, GetDefaultClient(middlewares...))
+			require.NoError(t, err)
+
+			uri, err := url.Parse(testServer.URL + "/old")
+			require.NoError(t, err)
+			request := abs.NewRequestInformation()
+			request.SetUri(*uri)
+			request.Method = abs.POST
+			request.Content = []byte("payload")
+
+			require.NoError(t, adapter.SendNoContent(context.Background(), request, nil))
+			select {
+			case got := <-received:
+				assert.Equal(t, "POST payload", got)
+			default:
+				t.Fatal("SendNoContent succeeded but the request never reached the redirect target")
+			}
+		})
+	}
+}
+
+func TestRedirectReplaysTheAdapterBodyOnlyWhenNothingElseDescribesTheBody(t *testing.T) {
+	response := &nethttp.Response{StatusCode: nethttp.StatusTemporaryRedirect, Header: nethttp.Header{"Location": []string{"/new"}}}
+	newRequest := func(t *testing.T) *nethttp.Request {
+		request, err := nethttp.NewRequest(nethttp.MethodPost, "http://localhost/old", nil)
+		require.NoError(t, err)
+		request.Body = newReplayableBody([]byte("payload"))
+		return request
+	}
+	handler := NewRedirectHandler()
+
+	t.Run("GetBody takes precedence", func(t *testing.T) {
+		request := newRequest(t)
+		request.GetBody = func() (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader("redacted")), nil
+		}
+		result, err := handler.getRedirectRequest(request, response)
+		require.NoError(t, err)
+		body, err := io.ReadAll(result.Body)
+		require.NoError(t, err)
+		assert.Equal(t, "redacted", string(body))
+	})
+
+	t.Run("partial body is not replayed", func(t *testing.T) {
+		request := newRequest(t)
+		request.ContentLength = 3
+		_, err := handler.getRedirectRequest(request, response)
+		assert.ErrorIs(t, err, errRedirectBodyNotReplayable)
+	})
 }

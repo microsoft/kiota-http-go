@@ -252,12 +252,15 @@ func (middleware RedirectHandler) getRedirectRequest(request *nethttp.Request, r
 	result.Method = redirectMethod
 	if includeBody {
 		if request.Body != nil && request.Body != nethttp.NoBody {
-			if request.GetBody == nil {
+			if request.GetBody != nil {
+				result.Body, err = request.GetBody()
+				if err != nil {
+					return nil, err
+				}
+			} else if body, ok := request.Body.(*replayableBody); ok && body.isWholeBody(request.ContentLength) {
+				result.Body = newReplayableBody(body.content)
+			} else {
 				return nil, errRedirectBodyNotReplayable
-			}
-			result.Body, err = request.GetBody()
-			if err != nil {
-				return nil, err
 			}
 		}
 	} else if request.Body != nil && request.Body != nethttp.NoBody || redirectMethod != request.Method {
