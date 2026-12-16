@@ -232,10 +232,16 @@ func (middleware RetryHandler) isRetriableErrorCode(code int) bool {
 }
 func (middleware RetryHandler) isRetriableRequest(req *nethttp.Request) bool {
 	isBodiedMethod := req.Method == "POST" || req.Method == "PUT" || req.Method == "PATCH" || req.Method == "QUERY"
-	if isBodiedMethod && req.Body != nil {
-		return req.ContentLength != -1
+	if isBodiedMethod && req.Body != nil && req.ContentLength == -1 {
+		return false
 	}
-	return true
+	if req.Body == nil || req.Body == nethttp.NoBody {
+		return true
+	}
+	// The first attempt drains the body, so it must be possible to rewind or recreate it.
+	// ContentLength can't tell: net/http leaves it at 0 when the length of a body is unknown.
+	_, isSeekable := req.Body.(io.Seeker)
+	return isSeekable || req.GetBody != nil
 }
 
 // isRetriableForMethod reports whether the response allows resending the request, given its method.
