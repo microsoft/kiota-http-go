@@ -77,6 +77,9 @@ func (o CompressionOptions) ShouldCompress() bool {
 // Intercept is invoked by the middleware pipeline to either move the request/response
 // to the next middleware in the pipeline
 func (c *CompressionHandler) Intercept(pipeline Pipeline, middlewareIndex int, req *http.Request) (*http.Response, error) {
+	if c == nil {
+		return nil, errors.New("handler cannot be nil")
+	}
 	if req == nil {
 		return nil, errors.New("req cannot be nil")
 	}
@@ -89,7 +92,7 @@ func (c *CompressionHandler) Intercept(pipeline Pipeline, middlewareIndex int, r
 	obsOptions := GetObservabilityOptionsFromRequest(req)
 	ctx := req.Context()
 	var span trace.Span
-	if obsOptions != nil {
+	if obsOptions != nil && !isNilInterface(obsOptions) {
 		ctx, span = otel.GetTracerProvider().Tracer(obsOptions.GetTracerInstrumentationName()).Start(ctx, "CompressionHandler_Intercept")
 		span.SetAttributes(attribute.Bool("com.microsoft.kiota.handler.compression.enable", true))
 		defer span.End()

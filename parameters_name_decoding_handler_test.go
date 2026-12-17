@@ -3,6 +3,7 @@ package nethttplibrary
 import (
 	"context"
 	"errors"
+	"io"
 	nethttp "net/http"
 	httptest "net/http/httptest"
 	"testing"
@@ -148,4 +149,52 @@ func TestParametersNameDecodingHandlerDownstreamPipelineErrorBubblesUpWithoutDup
 	assert.Equal(t, "ParametersNameDecodingHandler_Intercept", interceptSpan.name)
 	assert.True(t, interceptSpan.ended)
 	assert.Empty(t, interceptSpan.recordedErrors, "downstream pipeline errors should bubble up without duplicate recording on handler span")
+}
+
+func TestParametersNameDecodingHandlerNilReceiver(t *testing.T) {
+	var handler *ParametersNameDecodingHandler
+	req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com/test?%24top=1", nil)
+	require.NoError(t, err)
+
+	resp, err := handler.Intercept(&stubPipeline{}, 0, req)
+	assert.Nil(t, resp)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "handler cannot be nil")
+}
+
+func TestParametersNameDecodingHandlerTypedNilObservabilityOptions(t *testing.T) {
+	handler := NewParametersNameDecodingHandler()
+	req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com/test?%24top=1", nil)
+	require.NoError(t, err)
+
+	var nilObs *ObservabilityOptions
+	req = req.WithContext(context.WithValue(req.Context(), observabilityOptionsKeyValue, nilObs))
+
+	pipeline := &stubPipeline{
+		response: &nethttp.Response{StatusCode: nethttp.StatusOK, Header: nethttp.Header{}},
+	}
+	assert.NotPanics(t, func() {
+		resp, err := handler.Intercept(pipeline, 0, req)
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+	})
+	assert.Equal(t, "$top=1", req.URL.RawQuery)
+}
+
+func TestParametersNameDecodingHandlerLowByteHexEscape(t *testing.T) {
+	handler := NewParametersNameDecodingHandlerWithOptions(ParametersNameDecodingOptions{
+		Enable:             true,
+		ParametersToDecode: []byte{0x0a},
+	})
+	req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com/test?foo%0abar=1", nil)
+	require.NoError(t, err)
+
+	pipeline := &stubPipeline{
+		response: &nethttp.Response{StatusCode: nethttp.StatusOK, Header: nethttp.Header{}},
+	}
+	resp, err := handler.Intercept(pipeline, 0, req)
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, "foo%0abar=1", req.URL.RawQuery)
+	require.NoError(t, req.Write(io.Discard))
 }
