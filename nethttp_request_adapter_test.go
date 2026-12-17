@@ -4,9 +4,11 @@ import (
 	"context"
 	"github.com/microsoft/kiota-abstractions-go/serialization"
 	"go.opentelemetry.io/otel"
+	"io"
 	nethttp "net/http"
 	httptest "net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -708,6 +710,70 @@ func TestSendPrimitive_ResponseHandler_ReturnsRawResult(t *testing.T) {
 	result, err := adapter.SendPrimitive(context.Background(), request, "int", nil)
 	assert.NoError(t, err)
 	assert.Equal(t, 42, result)
+}
+
+func TestResponseHandler_BodyIsReadableAfterSend(t *testing.T) {
+	body := strings.Repeat("a", 1<<20)
+	testServer := httptest.NewServer(nethttp.HandlerFunc(func(res nethttp.ResponseWriter, req *nethttp.Request) {
+		_, _ = res.Write([]byte(body))
+	}))
+	defer testServer.Close()
+
+	adapter, err := NewNetHttpRequestAdapter(&absauth.AnonymousAuthenticationProvider{})
+	require.NoError(t, err)
+
+	uri, err := url.Parse(testServer.URL)
+	require.NoError(t, err)
+	request := abs.NewRequestInformation()
+	request.SetUri(*uri)
+	request.Method = abs.GET
+
+	var nativeResponse *nethttp.Response
+	handlerOption := abs.NewRequestHandlerOption()
+	handlerOption.SetResponseHandler(func(response interface{}, errorMappings abs.ErrorMappings) (interface{}, error) {
+		nativeResponse = response.(*nethttp.Response)
+		return nil, nil
+	})
+	request.AddRequestOptions([]abs.RequestOption{handlerOption})
+
+	err = adapter.SendNoContent(context.Background(), request, nil)
+	require.NoError(t, err)
+	defer nativeResponse.Body.Close()
+	content, err := io.ReadAll(nativeResponse.Body)
+	assert.NoError(t, err)
+	assert.Equal(t, len(body), len(content))
+}
+
+type blockingAuthenticationProvider struct{}
+
+func (p *blockingAuthenticationProvider) AuthenticateRequest(ctx context.Context, _ *abs.RequestInformation, _ map[string]interface{}) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(5 * time.Second):
+		return nil
+	}
+}
+
+func TestResponseHandler_AuthenticationTimesOut(t *testing.T) {
+	client := GetDefaultClient()
+	client.Timeout = 50 * time.Millisecond
+	adapter, err := NewNetHttpRequestAdapterWithParseNodeFactoryAndSerializationWriterFactoryAndHttpClient(&blockingAuthenticationProvider{}, nil, nil, client)
+	require.NoError(t, err)
+
+	uri, err := url.Parse("http://localhost")
+	require.NoError(t, err)
+	request := abs.NewRequestInformation()
+	request.SetUri(*uri)
+	request.Method = abs.GET
+	handlerOption := abs.NewRequestHandlerOption()
+	handlerOption.SetResponseHandler(func(response interface{}, errorMappings abs.ErrorMappings) (interface{}, error) {
+		return nil, nil
+	})
+	request.AddRequestOptions([]abs.RequestOption{handlerOption})
+
+	err = adapter.SendNoContent(context.Background(), request, nil)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
 func TestConvertToNativeRequest_NilGuardsAndBaseUrl(t *testing.T) {
