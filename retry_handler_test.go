@@ -804,3 +804,53 @@ func TestRetryHandlerTimerStoppedOnContextCancellation(t *testing.T) {
 	assert.Nil(t, resp)
 	assert.Less(t, elapsed, 2*time.Second)
 }
+
+func TestItDoesntRetryWithABodyThatCannotBeReplayed(t *testing.T) {
+	receivedBodies := make([]string, 0, 2)
+	testServer := httptest.NewServer(nethttp.HandlerFunc(func(res nethttp.ResponseWriter, req *nethttp.Request) {
+		received, _ := io.ReadAll(req.Body)
+		receivedBodies = append(receivedBodies, string(received))
+		if req.Header.Get("Retry-Attempt") == "" {
+			res.WriteHeader(429)
+		} else {
+			res.WriteHeader(200)
+		}
+	}))
+	defer testServer.Close()
+	handler := NewRetryHandler()
+	// neither seekable nor backed by GetBody, so ContentLength is left at 0 (unknown)
+	req, err := nethttp.NewRequest(nethttp.MethodPost, testServer.URL, io.NopCloser(strings.NewReader("body")))
+	require.NoError(t, err)
+
+	resp, err := handler.Intercept(newNoopPipeline(), 0, req)
+
+	require.NoError(t, err)
+	assert.Equal(t, 429, resp.StatusCode)
+	assert.Equal(t, []string{"body"}, receivedBodies)
+}
+
+func TestItRetriesWithABodyThatCanOnlyBeRecreated(t *testing.T) {
+	receivedBodies := make([]string, 0, 2)
+	testServer := httptest.NewServer(nethttp.HandlerFunc(func(res nethttp.ResponseWriter, req *nethttp.Request) {
+		received, _ := io.ReadAll(req.Body)
+		receivedBodies = append(receivedBodies, string(received))
+		if req.Header.Get("Retry-Attempt") == "" {
+			res.WriteHeader(429)
+		} else {
+			res.WriteHeader(200)
+		}
+	}))
+	defer testServer.Close()
+	handler := NewRetryHandler()
+	req, err := nethttp.NewRequest(nethttp.MethodPost, testServer.URL, io.NopCloser(strings.NewReader("body")))
+	require.NoError(t, err)
+	req.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader("body")), nil
+	}
+
+	resp, err := handler.Intercept(newNoopPipeline(), 0, req)
+
+	require.NoError(t, err)
+	assert.Equal(t, 200, resp.StatusCode)
+	assert.Equal(t, []string{"body", "body"}, receivedBodies)
+}
