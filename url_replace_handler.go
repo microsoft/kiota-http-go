@@ -72,6 +72,9 @@ type urlReplaceOptionsInt interface {
 // Intercept is invoked by the middleware pipeline to either move the request/response
 // to the next middleware in the pipeline
 func (c *UrlReplaceHandler) Intercept(pipeline Pipeline, middlewareIndex int, req *http.Request) (*http.Response, error) {
+	if c == nil {
+		return nil, errors.New("handler cannot be nil")
+	}
 	if req == nil {
 		return nil, errors.New("req cannot be nil")
 	}
@@ -102,7 +105,11 @@ func (c *UrlReplaceHandler) Intercept(pipeline Pipeline, middlewareIndex int, re
 		return response, err
 	}
 
-	req.URL.Path = ReplacePathTokens(req.URL.Path, reqOption.GetReplacementPairs())
+	updatedPath := ReplacePathTokens(req.URL.Path, reqOption.GetReplacementPairs())
+	if updatedPath != req.URL.Path {
+		req.URL.Path = updatedPath
+		req.URL.RawPath = ""
+	}
 
 	if span != nil && obsOptions != nil && !isNilInterface(obsOptions) && obsOptions.GetIncludeEUIIAttributes() {
 		reqURI := req.RequestURI
