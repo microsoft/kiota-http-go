@@ -129,7 +129,7 @@ func (a *NetHttpRequestAdapter) SetBaseUrl(baseUrl string) {
 	if a == nil {
 		return
 	}
-	a.baseUrl = baseUrl
+	a.baseUrl = strings.TrimRight(baseUrl, "/")
 }
 
 // GetBaseUrl gets the base url for every request.
