@@ -22,6 +22,10 @@ The default middleware chain runs URL replacement → query parameter name decod
 → request compression → redirect → retry → headers inspection. Go's default HTTP transport handles
 response decompression. Passing your own middleware to the client factory preserves the supplied order.
 
+`BodyInspectionHandler` is not part of the default chain. Add it to your own middleware list to read
+copies of the request and response bodies through `BodyInspectionOptions` (set as the handler's
+options or per request). The bodies are copied in memory, so only enable inspection where you need it.
+
 ## Contributing
 
 This project welcomes contributions and suggestions.  Most contributions require you to agree to a
