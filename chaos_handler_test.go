@@ -1,6 +1,7 @@
 package nethttplibrary
 
 import (
+	"context"
 	"github.com/stretchr/testify/assert"
 	nethttp "net/http"
 	"net/http/httptest"
@@ -268,4 +269,25 @@ func TestChaosHandlerStatusMapExactPathWhenFullUrlLacksMethod(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotNil(t, respPost)
 	assert.Equal(t, 201, respPost.StatusCode)
+}
+
+func TestChaosHandlerTypedNilContextAndObservabilityOptions(t *testing.T) {
+	handler := NewChaosHandler()
+	req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com", nil)
+	assert.NoError(t, err)
+
+	var nilChaos *ChaosHandlerOptions
+	var nilObs *ObservabilityOptions
+	ctx := context.WithValue(req.Context(), chaosHandlerKey, nilChaos)
+	ctx = context.WithValue(ctx, observabilityOptionsKeyValue, nilObs)
+	req = req.WithContext(ctx)
+
+	pipeline := &stubPipeline{
+		response: &nethttp.Response{StatusCode: nethttp.StatusOK, Header: nethttp.Header{}},
+	}
+	assert.NotPanics(t, func() {
+		resp, err := handler.Intercept(pipeline, 0, req)
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+	})
 }
