@@ -28,6 +28,22 @@ type nopCloser struct {
 	io.ReadSeeker
 }
 
+// replayableBody is the in-memory body of a request built by the adapter. The redirect handler recognizes it to resend the
+// body on a 307 or 308. GetBody isn't used for this because it would go stale when a middleware replaces Body.
+type replayableBody struct {
+	io.ReadSeekCloser
+	content []byte
+}
+
+func newReplayableBody(content []byte) *replayableBody {
+	return &replayableBody{ReadSeekCloser: NopCloser(bytes.NewReader(content)), content: content}
+}
+
+// isWholeBody reports whether a request with the given ContentLength sends all of the content.
+func (b *replayableBody) isWholeBody(contentLength int64) bool {
+	return contentLength == 0 || contentLength == int64(len(b.content))
+}
+
 func NopCloser(r io.ReadSeeker) io.ReadSeekCloser {
 	return nopCloser{r}
 }
@@ -319,8 +335,7 @@ func (a *NetHttpRequestAdapter) getRequestFromRequestInformation(ctx context.Con
 		return nil, err
 	}
 	if len(requestInfo.Content) > 0 {
-		reader := bytes.NewReader(requestInfo.Content)
-		request.Body = NopCloser(reader)
+		request.Body = newReplayableBody(requestInfo.Content)
 	}
 	if request.Header == nil {
 		request.Header = make(nethttp.Header)
