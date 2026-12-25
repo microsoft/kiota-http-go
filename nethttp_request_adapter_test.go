@@ -862,12 +862,32 @@ func TestRequestBodyIsReplayedOnMethodPreservingRedirect(t *testing.T) {
 func TestRedirectReplaysTheAdapterBodyOnlyWhenNothingElseDescribesTheBody(t *testing.T) {
 	response := &nethttp.Response{StatusCode: nethttp.StatusTemporaryRedirect, Header: nethttp.Header{"Location": []string{"/new"}}}
 	newRequest := func(t *testing.T) *nethttp.Request {
-		request, err := nethttp.NewRequest(nethttp.MethodPost, "http://localhost/old", nil)
+		adapter, err := NewNetHttpRequestAdapter(&absauth.AnonymousAuthenticationProvider{})
 		require.NoError(t, err)
-		request.Body = newReplayableBody([]byte("payload"))
+		uri, err := url.Parse("http://localhost/old")
+		require.NoError(t, err)
+		requestInfo := abs.NewRequestInformation()
+		requestInfo.SetUri(*uri)
+		requestInfo.Method = abs.POST
+		requestInfo.Content = []byte("payload")
+		nativeRequest, err := adapter.ConvertToNativeRequest(context.Background(), requestInfo)
+		require.NoError(t, err)
+		request, ok := nativeRequest.(*nethttp.Request)
+		require.True(t, ok)
 		return request
 	}
 	handler := NewRedirectHandler()
+
+	// the control for the cases below: the same request is replayed when nothing contradicts its body
+	t.Run("whole body is replayed", func(t *testing.T) {
+		request := newRequest(t)
+		request.ContentLength = int64(len("payload"))
+		result, err := handler.getRedirectRequest(request, response)
+		require.NoError(t, err)
+		body, err := io.ReadAll(result.Body)
+		require.NoError(t, err)
+		assert.Equal(t, "payload", string(body))
+	})
 
 	t.Run("GetBody takes precedence", func(t *testing.T) {
 		request := newRequest(t)
