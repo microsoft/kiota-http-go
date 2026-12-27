@@ -534,6 +534,32 @@ func TestItDoesntRetryQueryWithUnbufferedBody(t *testing.T) {
 	assert.Equal(t, 1, requestCount)
 }
 
+func TestItDoesntRetryWithABodyThatCannotBeReplayed(t *testing.T) {
+	const body = "body"
+	receivedBodies := make([]string, 0, 1)
+	testServer := httptest.NewServer(nethttp.HandlerFunc(func(res nethttp.ResponseWriter, req *nethttp.Request) {
+		received, _ := io.ReadAll(req.Body)
+		receivedBodies = append(receivedBodies, string(received))
+		res.Header().Set("Retry-After", "0")
+		if len(receivedBodies) == 1 {
+			res.WriteHeader(503)
+		} else {
+			res.WriteHeader(200)
+		}
+	}))
+	defer testServer.Close()
+	handler := NewRetryHandler()
+	// NewRequest leaves GetBody nil and ContentLength 0 for a reader it doesn't recognize.
+	req, err := nethttp.NewRequest(nethttp.MethodPut, testServer.URL, io.MultiReader(strings.NewReader(body)))
+	require.NoError(t, err)
+
+	resp, err := handler.Intercept(newNoopPipeline(), 0, req)
+
+	require.NoError(t, err)
+	assert.Equal(t, 503, resp.StatusCode)
+	assert.Equal(t, []string{body}, receivedBodies)
+}
+
 func TestRetryHandlerClosesResponseBodyOnRetry(t *testing.T) {
 	handler := NewRetryHandler()
 	bodyTracker := &trackingReadCloser{Reader: strings.NewReader("temporary error")}
