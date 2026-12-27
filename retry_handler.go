@@ -231,6 +231,12 @@ func (middleware RetryHandler) isRetriableErrorCode(code int) bool {
 	return code == tooManyRequests || code == serviceUnavailable || code == gatewayTimeout
 }
 func (middleware RetryHandler) isRetriableRequest(req *nethttp.Request) bool {
+	if req.Body != nil && req.Body != nethttp.NoBody && req.GetBody == nil {
+		// The first attempt consumed the body, so without a way to replay it a retry would send an empty one.
+		if _, ok := req.Body.(io.Seeker); !ok {
+			return false
+		}
+	}
 	isBodiedMethod := req.Method == "POST" || req.Method == "PUT" || req.Method == "PATCH" || req.Method == "QUERY"
 	if isBodiedMethod && req.Body != nil {
 		return req.ContentLength != -1
