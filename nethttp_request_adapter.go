@@ -588,9 +588,12 @@ func (a *NetHttpRequestAdapter) SendEnumCollection(ctx context.Context, requestI
 }
 
 func getResponseHandler(ctx context.Context) abs.ResponseHandler {
-	var handlerOption = ctx.Value(abs.ResponseHandlerOptionKey)
-	if handlerOption != nil {
-		return handlerOption.(abs.RequestHandlerOption).GetResponseHandler()
+	if ctx == nil {
+		return nil
+	}
+	handlerOption := ctx.Value(abs.ResponseHandlerOptionKey)
+	if option, ok := handlerOption.(abs.RequestHandlerOption); ok && !isNilInterface(option) {
+		return option.GetResponseHandler()
 	}
 	return nil
 }
@@ -901,7 +904,16 @@ func (a *NetHttpRequestAdapter) throwIfFailedResponse(ctx context.Context, respo
 		apiErrorable.SetStatusCode(response.StatusCode)
 	}
 
-	err = errValue.(error)
+	err, ok := errValue.(error)
+	if !ok {
+		apiErr := &abs.ApiError{
+			Message:            "The server returned an unexpected status code but the error could not be deserialized: " + statusAsString,
+			ResponseStatusCode: response.StatusCode,
+			ResponseHeaders:    responseHeaders,
+		}
+		spanForAttributes.RecordError(apiErr)
+		return apiErr
+	}
 
 	spanForAttributes.RecordError(err)
 	return err

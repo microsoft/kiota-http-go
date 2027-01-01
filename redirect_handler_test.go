@@ -748,3 +748,147 @@ func TestRedirectHandlerHonorsPerRequestHeaderScrubber(t *testing.T) {
 	assert.Empty(t, redirectReq.Header.Get("X-Custom-Secret"))
 }
 
+func TestRedirectHandlerSkipsShouldRedirectWhenNotRedirecting(t *testing.T) {
+	t.Run("non-redirect response", func(t *testing.T) {
+		called := false
+		handler := NewRedirectHandlerWithOptions(RedirectHandlerOptions{
+			ShouldRedirect: func(req *nethttp.Request, res *nethttp.Response) bool {
+				called = true
+				return true
+			},
+		})
+		req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com/ok", nil)
+		require.NoError(t, err)
+
+		pipeline := &dynamicPipeline{
+			next: func(r *nethttp.Request, index int) (*nethttp.Response, error) {
+				return &nethttp.Response{
+					StatusCode: nethttp.StatusOK,
+					Header:     nethttp.Header{},
+				}, nil
+			},
+		}
+
+		resp, err := handler.Intercept(pipeline, 0, req)
+		require.NoError(t, err)
+		assert.Equal(t, nethttp.StatusOK, resp.StatusCode)
+		assert.False(t, called, "ShouldRedirect must not be called for non-redirect responses")
+	})
+
+	t.Run("nil response", func(t *testing.T) {
+		called := false
+		handler := NewRedirectHandlerWithOptions(RedirectHandlerOptions{
+			ShouldRedirect: func(req *nethttp.Request, res *nethttp.Response) bool {
+				called = true
+				return true
+			},
+		})
+		req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com/nil", nil)
+		require.NoError(t, err)
+
+		pipeline := &dynamicPipeline{
+			next: func(r *nethttp.Request, index int) (*nethttp.Response, error) {
+				return nil, nil
+			},
+		}
+
+		resp, err := handler.Intercept(pipeline, 0, req)
+		require.NoError(t, err)
+		assert.Nil(t, resp)
+		assert.False(t, called, "ShouldRedirect must not be called when response is nil")
+	})
+
+	t.Run("max redirects reached", func(t *testing.T) {
+		calls := 0
+		handler := NewRedirectHandlerWithOptions(RedirectHandlerOptions{
+			MaxRedirects: 1,
+			ShouldRedirect: func(req *nethttp.Request, res *nethttp.Response) bool {
+				calls++
+				return true
+			},
+		})
+		req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com/start", nil)
+		require.NoError(t, err)
+
+		pipeline := &dynamicPipeline{
+			next: func(r *nethttp.Request, index int) (*nethttp.Response, error) {
+				return &nethttp.Response{
+					StatusCode: found,
+					Header:     nethttp.Header{"Location": []string{"https://example.com/next"}},
+				}, nil
+			},
+		}
+
+		resp, err := handler.Intercept(pipeline, 0, req)
+		require.NoError(t, err)
+		assert.Equal(t, found, resp.StatusCode)
+		assert.Equal(t, 1, calls, "ShouldRedirect must only be called for eligible redirect hops")
+	})
+}
+
+func TestDefaultScrubSensitiveHeaders_DefaultPorts(t *testing.T) {
+	tests := []struct {
+		name      string
+		origURL   string
+		targetURL string
+		wantScrub bool
+	}{
+		{
+			name:      "https explicit 443 to implicit 443 keeps headers",
+			origURL:   "https://example.com:443/a",
+			targetURL: "https://example.com/b",
+			wantScrub: false,
+		},
+		{
+			name:      "https implicit 443 to explicit 443 keeps headers",
+			origURL:   "https://example.com/a",
+			targetURL: "https://example.com:443/b",
+			wantScrub: false,
+		},
+		{
+			name:      "http explicit 80 to implicit 80 keeps headers",
+			origURL:   "http://example.com:80/a",
+			targetURL: "http://example.com/b",
+			wantScrub: false,
+		},
+		{
+			name:      "case-insensitive host and scheme with default port keeps headers",
+			origURL:   "HTTPS://Example.COM:443/a",
+			targetURL: "https://example.com/b",
+			wantScrub: false,
+		},
+		{
+			name:      "https non-default port to implicit 443 scrubs headers",
+			origURL:   "https://example.com:8443/a",
+			targetURL: "https://example.com/b",
+			wantScrub: true,
+		},
+		{
+			name:      "scheme downgrade with explicit port scrubs headers",
+			origURL:   "https://example.com:443/a",
+			targetURL: "http://example.com:80/b",
+			wantScrub: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			origURL, err := url.Parse(tc.origURL)
+			require.NoError(t, err)
+			req, err := nethttp.NewRequest(nethttp.MethodGet, tc.targetURL, nil)
+			require.NoError(t, err)
+			req.Header.Set("Authorization", "Bearer token")
+			req.Header.Set("Cookie", "session=abc")
+
+			DefaultScrubSensitiveHeaders(req, origURL)
+
+			if tc.wantScrub {
+				assert.Empty(t, req.Header.Get("Authorization"))
+				assert.Empty(t, req.Header.Get("Cookie"))
+			} else {
+				assert.Equal(t, "Bearer token", req.Header.Get("Authorization"))
+				assert.Equal(t, "session=abc", req.Header.Get("Cookie"))
+			}
+		})
+	}
+}
