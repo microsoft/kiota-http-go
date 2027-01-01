@@ -904,7 +904,16 @@ func (a *NetHttpRequestAdapter) throwIfFailedResponse(ctx context.Context, respo
 		apiErrorable.SetStatusCode(response.StatusCode)
 	}
 
-	err = errValue.(error)
+	err, ok := errValue.(error)
+	if !ok {
+		apiErr := &abs.ApiError{
+			Message:            "The server returned an unexpected status code but the error could not be deserialized: " + statusAsString,
+			ResponseStatusCode: response.StatusCode,
+			ResponseHeaders:    responseHeaders,
+		}
+		spanForAttributes.RecordError(apiErr)
+		return apiErr
+	}
 
 	spanForAttributes.RecordError(err)
 	return err
