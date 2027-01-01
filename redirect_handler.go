@@ -64,9 +64,9 @@ var DefaultScrubSensitiveHeaders ScrubSensitiveHeaders = func(request *nethttp.R
 	}
 
 	// Remove Authorization and Cookie headers if the request's scheme, host, or port changes
-	isDifferentOrigin := !strings.EqualFold(originalURL.Host, newURL.Host) ||
+	isDifferentOrigin := !strings.EqualFold(originalURL.Hostname(), newURL.Hostname()) ||
 		!strings.EqualFold(originalURL.Scheme, newURL.Scheme) ||
-		originalURL.Port() != newURL.Port()
+		effectivePort(originalURL) != effectivePort(newURL)
 
 	if isDifferentOrigin {
 		request.Header.Del("Authorization")
@@ -76,6 +76,20 @@ var DefaultScrubSensitiveHeaders ScrubSensitiveHeaders = func(request *nethttp.R
 	// Note: Proxy-Authorization is not handled here as proxy configuration in Go's net/http
 	// is managed at the transport level (http.Transport.Proxy) and not accessible to middleware.
 	// In environments where this matters, the proxy configuration should be managed at the HTTP client level.
+}
+
+func effectivePort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	default:
+		return ""
+	}
 }
 
 // RedirectHandlerOptions to use when evaluating whether to redirect or not.
