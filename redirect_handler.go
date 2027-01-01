@@ -171,10 +171,9 @@ func (middleware RedirectHandler) Intercept(pipeline Pipeline, middlewareIndex i
 }
 
 func (middleware RedirectHandler) redirectRequest(ctx context.Context, pipeline Pipeline, middlewareIndex int, reqOption redirectHandlerOptionsInt, req *nethttp.Request, response *nethttp.Response, redirectCount int, observabilityName string) (*nethttp.Response, error) {
-	shouldRedirect := reqOption.GetShouldRedirect() != nil && reqOption.GetShouldRedirect()(req, response) || reqOption.GetShouldRedirect() == nil
 	if middleware.isRedirectResponse(response) &&
 		redirectCount < reqOption.GetMaxRedirect() &&
-		shouldRedirect {
+		(reqOption.GetShouldRedirect() == nil || reqOption.GetShouldRedirect()(req, response)) {
 		redirectCount++
 		redirectRequest, err := middleware.getRedirectRequest(req, response)
 		if err != nil {
