@@ -3,6 +3,8 @@ package nethttplibrary
 import (
 	"context"
 	"github.com/microsoft/kiota-abstractions-go/serialization"
+	"io"
+	"strings"
 	"go.opentelemetry.io/otel"
 	nethttp "net/http"
 	httptest "net/http/httptest"
@@ -814,4 +816,41 @@ func TestRetryCAEResponseIfRequired_NilAndMalformedGuards(t *testing.T) {
 	})
 	assert.NoError(t, err)
 	assert.Equal(t, resNilHeader, res)
+}
+
+func TestGetResponseHandler_SafeTypeAndNilGuards(t *testing.T) {
+	t.Run("typed nil RequestHandlerOption", func(t *testing.T) {
+		var typedNil *nilableRequestHandlerOption
+		ctx := context.WithValue(context.Background(), abs.ResponseHandlerOptionKey, typedNil)
+		var handler abs.ResponseHandler
+		require.NotPanics(t, func() {
+			handler = getResponseHandler(ctx)
+		})
+		assert.Nil(t, handler)
+	})
+
+	t.Run("unexpected value type in context", func(t *testing.T) {
+		ctx := context.WithValue(context.Background(), abs.ResponseHandlerOptionKey, "not-an-option")
+		var handler abs.ResponseHandler
+		require.NotPanics(t, func() {
+			handler = getResponseHandler(ctx)
+		})
+		assert.Nil(t, handler)
+	})
+}
+
+type nilableRequestHandlerOption struct {
+	handler abs.ResponseHandler
+}
+
+func (o *nilableRequestHandlerOption) GetKey() abs.RequestOptionKey {
+	return abs.ResponseHandlerOptionKey
+}
+
+func (o *nilableRequestHandlerOption) GetResponseHandler() abs.ResponseHandler {
+	return o.handler
+}
+
+func (o *nilableRequestHandlerOption) SetResponseHandler(h abs.ResponseHandler) {
+	o.handler = h
 }
