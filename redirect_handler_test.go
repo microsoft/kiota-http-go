@@ -748,3 +748,81 @@ func TestRedirectHandlerHonorsPerRequestHeaderScrubber(t *testing.T) {
 	assert.Empty(t, redirectReq.Header.Get("X-Custom-Secret"))
 }
 
+func TestRedirectHandlerSkipsShouldRedirectWhenNotRedirecting(t *testing.T) {
+	t.Run("non-redirect response", func(t *testing.T) {
+		called := false
+		handler := NewRedirectHandlerWithOptions(RedirectHandlerOptions{
+			ShouldRedirect: func(req *nethttp.Request, res *nethttp.Response) bool {
+				called = true
+				return true
+			},
+		})
+		req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com/ok", nil)
+		require.NoError(t, err)
+
+		pipeline := &dynamicPipeline{
+			next: func(r *nethttp.Request, index int) (*nethttp.Response, error) {
+				return &nethttp.Response{
+					StatusCode: nethttp.StatusOK,
+					Header:     nethttp.Header{},
+				}, nil
+			},
+		}
+
+		resp, err := handler.Intercept(pipeline, 0, req)
+		require.NoError(t, err)
+		assert.Equal(t, nethttp.StatusOK, resp.StatusCode)
+		assert.False(t, called, "ShouldRedirect must not be called for non-redirect responses")
+	})
+
+	t.Run("nil response", func(t *testing.T) {
+		called := false
+		handler := NewRedirectHandlerWithOptions(RedirectHandlerOptions{
+			ShouldRedirect: func(req *nethttp.Request, res *nethttp.Response) bool {
+				called = true
+				return true
+			},
+		})
+		req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com/nil", nil)
+		require.NoError(t, err)
+
+		pipeline := &dynamicPipeline{
+			next: func(r *nethttp.Request, index int) (*nethttp.Response, error) {
+				return nil, nil
+			},
+		}
+
+		resp, err := handler.Intercept(pipeline, 0, req)
+		require.NoError(t, err)
+		assert.Nil(t, resp)
+		assert.False(t, called, "ShouldRedirect must not be called when response is nil")
+	})
+
+	t.Run("max redirects reached", func(t *testing.T) {
+		calls := 0
+		handler := NewRedirectHandlerWithOptions(RedirectHandlerOptions{
+			MaxRedirects: 1,
+			ShouldRedirect: func(req *nethttp.Request, res *nethttp.Response) bool {
+				calls++
+				return true
+			},
+		})
+		req, err := nethttp.NewRequest(nethttp.MethodGet, "https://example.com/start", nil)
+		require.NoError(t, err)
+
+		pipeline := &dynamicPipeline{
+			next: func(r *nethttp.Request, index int) (*nethttp.Response, error) {
+				return &nethttp.Response{
+					StatusCode: found,
+					Header:     nethttp.Header{"Location": []string{"https://example.com/next"}},
+				}, nil
+			},
+		}
+
+		resp, err := handler.Intercept(pipeline, 0, req)
+		require.NoError(t, err)
+		assert.Equal(t, found, resp.StatusCode)
+		assert.Equal(t, 1, calls, "ShouldRedirect must only be called for eligible redirect hops")
+	})
+}
+
