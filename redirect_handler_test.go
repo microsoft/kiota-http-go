@@ -826,3 +826,69 @@ func TestRedirectHandlerSkipsShouldRedirectWhenNotRedirecting(t *testing.T) {
 	})
 }
 
+func TestDefaultScrubSensitiveHeaders_DefaultPorts(t *testing.T) {
+	tests := []struct {
+		name      string
+		origURL   string
+		targetURL string
+		wantScrub bool
+	}{
+		{
+			name:      "https explicit 443 to implicit 443 keeps headers",
+			origURL:   "https://example.com:443/a",
+			targetURL: "https://example.com/b",
+			wantScrub: false,
+		},
+		{
+			name:      "https implicit 443 to explicit 443 keeps headers",
+			origURL:   "https://example.com/a",
+			targetURL: "https://example.com:443/b",
+			wantScrub: false,
+		},
+		{
+			name:      "http explicit 80 to implicit 80 keeps headers",
+			origURL:   "http://example.com:80/a",
+			targetURL: "http://example.com/b",
+			wantScrub: false,
+		},
+		{
+			name:      "case-insensitive host and scheme with default port keeps headers",
+			origURL:   "HTTPS://Example.COM:443/a",
+			targetURL: "https://example.com/b",
+			wantScrub: false,
+		},
+		{
+			name:      "https non-default port to implicit 443 scrubs headers",
+			origURL:   "https://example.com:8443/a",
+			targetURL: "https://example.com/b",
+			wantScrub: true,
+		},
+		{
+			name:      "scheme downgrade with explicit port scrubs headers",
+			origURL:   "https://example.com:443/a",
+			targetURL: "http://example.com:80/b",
+			wantScrub: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			origURL, err := url.Parse(tc.origURL)
+			require.NoError(t, err)
+			req, err := nethttp.NewRequest(nethttp.MethodGet, tc.targetURL, nil)
+			require.NoError(t, err)
+			req.Header.Set("Authorization", "Bearer token")
+			req.Header.Set("Cookie", "session=abc")
+
+			DefaultScrubSensitiveHeaders(req, origURL)
+
+			if tc.wantScrub {
+				assert.Empty(t, req.Header.Get("Authorization"))
+				assert.Empty(t, req.Header.Get("Cookie"))
+			} else {
+				assert.Equal(t, "Bearer token", req.Header.Get("Authorization"))
+				assert.Equal(t, "session=abc", req.Header.Get("Cookie"))
+			}
+		})
+	}
+}
