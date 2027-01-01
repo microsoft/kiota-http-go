@@ -3,12 +3,12 @@ package nethttplibrary
 import (
 	"context"
 	"github.com/microsoft/kiota-abstractions-go/serialization"
-	"io"
-	"strings"
 	"go.opentelemetry.io/otel"
+	"io"
 	nethttp "net/http"
 	httptest "net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -529,13 +529,12 @@ func TestNetHttpRequestAdapter_SpanAttributes_ServerAddressAndUrlScheme(t *testi
 	assert.Equal(t, "https", urlScheme, "url.scheme must be the URI scheme")
 }
 
-
 func TestNetHttpRequestAdapter_SpanAttributes_VariedEndpoints(t *testing.T) {
 	testCases := []struct {
-		name            string
-		rawURL          string
-		expectedHost    string
-		expectedScheme  string
+		name           string
+		rawURL         string
+		expectedHost   string
+		expectedScheme string
 	}{
 		{
 			name:           "custom port http",
@@ -816,6 +815,33 @@ func TestRetryCAEResponseIfRequired_NilAndMalformedGuards(t *testing.T) {
 	})
 	assert.NoError(t, err)
 	assert.Equal(t, resNilHeader, res)
+}
+
+func TestThrowIfFailedResponse_NonErrorParsable(t *testing.T) {
+	adapter, err := NewNetHttpRequestAdapterWithParseNodeFactory(&absauth.AnonymousAuthenticationProvider{}, &internal.MockParseNodeFactory{})
+	require.NoError(t, err)
+
+	resp := &nethttp.Response{
+		StatusCode:    nethttp.StatusBadRequest,
+		ContentLength: 2,
+		Header:        nethttp.Header{"Content-Type": []string{"application/json"}},
+		Body:          io.NopCloser(strings.NewReader("{}")),
+	}
+	errorMappings := abs.ErrorMappings{
+		"400": func(pn serialization.ParseNode) (serialization.Parsable, error) {
+			return &internal.MockEntity{}, nil
+		},
+	}
+
+	var gotErr error
+	require.NotPanics(t, func() {
+		_, span := otel.GetTracerProvider().Tracer("test").Start(context.Background(), "test")
+		defer span.End()
+		gotErr = adapter.throwIfFailedResponse(context.Background(), resp, errorMappings, span)
+	})
+	var apiErr *abs.ApiError
+	require.ErrorAs(t, gotErr, &apiErr)
+	assert.Equal(t, nethttp.StatusBadRequest, apiErr.ResponseStatusCode)
 }
 
 func TestGetResponseHandler_SafeTypeAndNilGuards(t *testing.T) {
