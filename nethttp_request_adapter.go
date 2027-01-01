@@ -588,9 +588,12 @@ func (a *NetHttpRequestAdapter) SendEnumCollection(ctx context.Context, requestI
 }
 
 func getResponseHandler(ctx context.Context) abs.ResponseHandler {
-	var handlerOption = ctx.Value(abs.ResponseHandlerOptionKey)
-	if handlerOption != nil {
-		return handlerOption.(abs.RequestHandlerOption).GetResponseHandler()
+	if ctx == nil {
+		return nil
+	}
+	handlerOption := ctx.Value(abs.ResponseHandlerOptionKey)
+	if option, ok := handlerOption.(abs.RequestHandlerOption); ok && !isNilInterface(option) {
+		return option.GetResponseHandler()
 	}
 	return nil
 }
